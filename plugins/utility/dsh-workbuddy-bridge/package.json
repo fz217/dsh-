@@ -1,0 +1,51 @@
+{
+  "name": "dsh-workbuddy-bridge",
+  "version": "1.0.0",
+  "description": "DeepSeek Harness (dsh) 与 WorkBuddy 会话/历史记录互通插件：本地 Web UI + CLI + dsh Cordis 插件 + WorkBuddy Skill",
+  "type": "module",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "main": "lib/dsh-plugin.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./dsh-plugin": "./lib/dsh-plugin.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "dshwb": "bin/dshwb.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "ui/",
+    "SKILL.md",
+    "README.md",
+    "cordis.patch.yml",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node bin/dshwb.js ui",
+    "test": "node test/smoke.mjs",
+    "pack:check": "npm pack --dry-run"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "capabilities": [
+      "session",
+      "bridge"
+    ]
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "workbuddy",
+    "bridge",
+    "session-history",
+    "plugin",
+    "skill"
+  ],
+  "license": "MIT"
+}

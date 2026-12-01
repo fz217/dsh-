@@ -1,0 +1,5 @@
+# Load the host-side bridge plugin. The Web UI is served by the bundled CLI
+# (`dshwb ui`) and can also be opened from a dsh command when available.
+- insert:
+    - id: dsh-workbuddy-bridge
+      name: dsh-workbuddy-bridge

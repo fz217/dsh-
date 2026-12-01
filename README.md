@@ -2,6 +2,8 @@
 
 DeepSeek Harness（dsh）插件集合。主插件见 [`dsh-lexiang/`](dsh-lexiang/README.md)。v1.2.0 集成乐享目录侧栏：浏览个人与团队知识库、打开原文并搜索。
 
+第二个插件 [`dsh-workbuddy-bridge/`](plugins/utility/dsh-workbuddy-bridge/README.md)：dsh ↔ WorkBuddy 会话/历史离线桥接，本地直读、自包含 HTML、无网络传输。
+
 ## 仓库结构
 
 ```
@@ -13,6 +15,7 @@ DeepSeek Harness（dsh）插件集合。主插件见 [`dsh-lexiang/`](dsh-lexian
 │   ├── ai/                 # 大模型 / 推理 / ComfyUI 类
 │   ├── devops/             # 运维 / 监控 / 服务器类
 │   └── utility/            # 通用工具类
+│       └── dsh-workbuddy-bridge/  # 会话桥：dsh ↔ WorkBuddy 离线直读
 ├── templates/              # 插件脚手架：basic-tool / with-ui
 ├── docs/                   # 开发文档、指南、示例
 ├── scripts/                # 通用脚本与发布工具

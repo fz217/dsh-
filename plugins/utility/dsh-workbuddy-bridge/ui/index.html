@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>dsh ↔ WorkBuddy 会话桥</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">⇄</div>
+      <div>
+        <h1>dsh ↔ WorkBuddy 会话桥</h1>
+        <p>本地读取 · 统一检索 · 历史导出</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="health" class="pill">离线直读 · 无网络</span>
+      <button id="btn-config" class="btn ghost">安装状态</button>
+      <button id="btn-refresh" class="btn primary" title="按当前筛选条件重新渲染本地快照">重新筛选</button>
+    </div>
+  </header>
+
+  <section class="stats" id="stats"></section>
+
+  <section class="toolbar">
+    <div class="segmented" id="source-filter">
+      <button class="active" data-source="all">全部</button>
+      <button data-source="dsh">dsh</button>
+      <button data-source="workbuddy">WorkBuddy</button>
+    </div>
+    <div class="search-wrap">
+      <input id="search" type="search" placeholder="搜索标题、工作目录、会话 ID 或消息内容…" />
+    </div>
+    <select id="limit" aria-label="显示条数">
+      <option value="100">100 条</option>
+      <option value="300">300 条</option>
+      <option value="0">全部</option>
+    </select>
+  </section>
+
+  <main class="layout">
+    <aside class="panel list-panel">
+      <div class="panel-head">
+        <strong>会话列表</strong>
+        <span id="list-count" class="muted">—</span>
+      </div>
+      <div id="session-list" class="session-list"></div>
+    </aside>
+
+    <section class="panel detail-panel">
+      <div id="detail-empty" class="empty">
+        <div class="empty-icon">◫</div>
+        <h2>选择一个会话</h2>
+        <p>左侧列表包含 dsh 与 WorkBuddy 的会话记录。</p>
+      </div>
+      <div id="detail" hidden>
+        <div class="detail-head">
+          <div>
+            <div class="detail-title-row">
+              <span id="detail-badge" class="badge"></span>
+              <h2 id="detail-title"></h2>
+            </div>
+            <p id="detail-meta" class="muted"></p>
+          </div>
+          <div class="detail-actions">
+            <button id="btn-copy" class="btn ghost">复制上下文</button>
+            <button id="btn-export-md" class="btn ghost">导出 MD</button>
+            <button id="btn-export-json" class="btn ghost">导出 JSON</button>
+          </div>
+        </div>
+        <div id="detail-note" class="note" hidden></div>
+        <div id="messages" class="messages"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="config-modal" class="modal" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>安装状态与数据源</h2>
+        <button id="btn-close-config" class="btn ghost">关闭</button>
+      </div>
+      <pre id="config-body"></pre>
+      <p class="muted">本页数据已内嵌，更新数据请重新运行：<code>dshwb ui</code>（纯本地，无端口监听）</p>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
