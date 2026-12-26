@@ -31,14 +31,41 @@ export async function search(client, { query, type = 'all', limit = 10, mode = '
       tool_name: 'search_kb_embedding_search',
       arguments: { filters: { keyword: query }, limit: n },
     })
-    return { mode, query, results: clip(normalize(r)) }
+    const data = normalize(r)
+    const chunks = data?.data?.chunks || data?.chunks || data?.data?.hits || data?.hits || data?.data?.results || data?.results || []
+    if (!Array.isArray(chunks)) {
+      return { mode, query, count: 0, items: [], raw: clip(data, 4000) }
+    }
+    const items = chunks.slice(0, n).map((c, i) => ({
+      title: c?.title || c?.entry_title || `结果 ${i + 1}`,
+      entry_id: c?.entry_id || c?.target_id || '',
+      target_id: c?.target_id || '',
+      target_type: c?.target_type || '',
+      score: c?.score,
+      content: String(c?.content || c?.snippet || '').slice(0, 1600),
+    }))
+    return { mode, query, count: items.length, items }
   }
 
   const r = await client.callTool('call_tool', {
     tool_name: 'lexiang_search',
     arguments: { query, type, limit: n },
   })
-  return { mode, query, type, results: clip(normalize(r)) }
+  const data = normalize(r)
+  const list = data?.data?.entries || data?.data?.results || data?.data?.items || data?.entries || data?.results
+  if (Array.isArray(list)) {
+    const items = list.slice(0, n).map((row, i) => ({
+      title: row?.title || row?.name || `结果 ${i + 1}`,
+      entry_id: row?.entry_id || row?.id || '',
+      type: row?.entry_type || row?.type || '',
+      summary: String(row?.summary || row?.snippet || row?.desc || '').slice(0, 600),
+      updated_at: row?.updated_at || row?.edited_at || '',
+    }))
+    return { mode, query, type, count: items.length, items }
+  }
+  // Some entity searches return grouped buckets (e.g. spaces/teams); pass compact data through.
+  const compact = clip(data?.data ?? data, 12000)
+  try { return { mode, query, type, data: JSON.parse(compact) } } catch { return { mode, query, type, raw: compact } }
 }
 
 export async function readPage(client, { entry_id, url, raw = false }) {
@@ -49,7 +76,18 @@ export async function readPage(client, { entry_id, url, raw = false }) {
     arguments: { entry_id: id },
   })
   const data = normalize(r)
-  return raw ? data : { entry_id: id, content: clip(data, 30000) }
+  const payload = data?.data && typeof data.data === 'object' ? data.data : data
+  const text = typeof payload?.content === 'string'
+    ? payload.content
+    : (typeof payload === 'string' ? payload : JSON.stringify(payload))
+  const limit = 30000
+  return {
+    entry_id: id,
+    title: payload?.title || payload?.name || '',
+    length: text.length,
+    truncated: !raw && text.length > limit,
+    content: raw ? text : text.slice(0, limit),
+  }
 }
 
 export async function listChildren(client, { parent_id, page_size = 50 }) {

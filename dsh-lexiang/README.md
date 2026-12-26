@@ -8,6 +8,15 @@ DeepSeek Harness（dsh）插件：让模型直接搜索、读取、创建、更�
 
 打开会话顶部的「乐享」，或从右侧栏「＋」选择「乐享」。侧栏默认列出个人知识库的真实文件和文件夹，也可切换到团队知识库或搜索。v1.2.1 起，点击 `.md`、`.markdown` 或乐享在线页面会在原侧栏内显示正文，不跳转。点击「返回列表」回到原目录并恢复滚动位置。附件按纯文本显示 Markdown 原文；其他附件仍在乐享网页打开。目录浏览和预览只读，仅面向本机桌面端。升级到集成版后，无需另装 `dsh-lexiang-sidebar`；如果已有独立侧栏插件，可将其停用以免入口重复。
 
+## 自动令牌与在线状态（v1.3.0）
+
+- **自动同步本机 WorkBuddy 乐享令牌**：本机已安装并登录 WorkBuddy「乐享」连接器时，插件会自动从连接器本地加密存储中读取有效 token，同步到 DSH 凭据库（热生效，不落明文临时文件）。未使用 WorkBuddy 时自动回退到 DSH 凭据或环境变量 `LEXIANG_TOKEN` / `COMPANY_FROM`。
+- **401 自愈重试**：工具调用遇到 HTTP 401 或乐享业务 `code:401` 时，自动重新同步令牌（排除当前失效值）并重试一次；后台每 60 秒做轻量有效性检查。
+- **在线实测状态**：`lexiang_status` 与 `GET /api/dsh-lexiang/status` 改为实时调用 `whoami` 探测（带 15s 内部缓存 / UI 强制刷新），返回组织名、连接状态与同步诊断。
+- **手动强刷令牌**：`POST /api/dsh-lexiang/sync-token`（仅允许本机回环 + 同源请求，不返回明文 token）。
+- **附件 .md 预览与签名下载修复**：兼容 `file_download_file` 的 `structuredContent.url` 结构，右侧栏可直读 `.md` / `.markdown` 附件原文。
+- **检索/正文输出瘦身**：`lexiang_search` 默认返回结构化 `items` 数组（含标题、entry_id、score 与截断摘要），`lexiang_read` 直接返回干净的正文文本（默认截断到 30000 字符并附 `length` / `truncated`）。
+
 ## 能力
 
 | 工具 | 说明 |
@@ -34,9 +43,11 @@ DeepSeek Harness（dsh）插件：让模型直接搜索、读取、创建、更�
 | 路由 | 用途 |
 |---|---|
 | `GET /api/dsh-lexiang/ui` | 控制台页面 |
-| `GET /api/dsh-lexiang/status` | 脱敏后的配置与 UI 状态 |
+| `GET /api/dsh-lexiang/status` | 实时在线连接状态（whoami 探测）与同步诊断（脱敏） |
 | `GET /api/dsh-lexiang/popup?q=` | 带关键词的弹窗页 |
 | `GET /api/dsh-lexiang/search?q=` | 语义检索，返回卡片化结果 |
+| `POST /api/dsh-lexiang/sync-token` | 手动从本机 WorkBuddy 同步最新令牌（仅本机同源）
+| `GET /api/dsh-lexiang/preview?id=` | 本机只读预览页面或 `.md` 附件正文 |
 | `GET /api/dsh-lexiang/manifest` | 路由清单 |
 
 调用示例：
@@ -76,7 +87,7 @@ $env:COMPANY_FROM="your_company"
 | `LEXIANG_MCP_URL` | `https://mcp.lexiang-app.com/mcp` | 自定义 MCP 端点 |
 | `LEXIANG_TIMEOUT_MS` | `30000` | 单次请求超时 |
 
-> 401 时不要改代码——打开 <https://lexiangla.com/mcp> 点「续期」即可，原 token 恢复有效。
+> 401 时若本机装有 WorkBuddy 乐享连接器会自动换新重试；否则可在 <https://lexiangla.com/mcp> 点「续期」，或更新 DSH 凭据 / 环境变量中的 token。
 
 ## 安装
 

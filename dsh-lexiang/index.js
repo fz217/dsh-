@@ -13,6 +13,7 @@
  */
 
 import { LexiangMcpClient, LexiangMcpError, readConfig } from './src/mcp-client.js'
+import { createTokenSyncer } from './src/token-sync.js'
 import * as ops from './src/operations.js'
 import {
   buildPopupHtml,
@@ -39,6 +40,12 @@ let client = null
 let logger = console
 let uiState = null
 let credentialStore
+let tokenSyncer = null
+let volatileToken = ''
+let backgroundTimer = null
+let startupTimer = null
+let liveCache = { at: 0, value: null }
+const wrappedClients = new WeakMap()
 
 async function currentConfig() {
   const config = readConfig()
@@ -50,10 +57,11 @@ async function currentConfig() {
     config.token = token?.value || config.token
     config.companyFrom = company?.value || config.companyFrom
   }
+  if (volatileToken) config.token = volatileToken
   return config
 }
 
-async function getClient() {
+async function getRawClient() {
   const config = await currentConfig()
   if (!client || Object.keys(config).some(key => config[key] !== client.config[key])) {
     if (!config.token) {
@@ -68,6 +76,68 @@ async function getClient() {
     client = new LexiangMcpClient(config, logger)
   }
   return client
+}
+
+/**
+ * Public client proxy: transparently recovers from a 401 once by pulling a
+ * fresh Lexiang token from WorkBuddy's connector store and retrying once.
+ */
+async function getClient() {
+  const raw = await getRawClient()
+  let wrapped = wrappedClients.get(raw)
+  if (wrapped) return wrapped
+  wrapped = Object.create(raw)
+  wrapped.callTool = async (name, args) => {
+    try {
+      return await raw.callTool(name, args)
+    } catch (err) {
+      if (err?.code !== 401 && err?.code !== '401') throw err
+      if (!tokenSyncer) throw err
+      const res = await tokenSyncer.sync({ force: true, excludeCurrentToken: true })
+      if (!res?.ok) throw err
+      if (!res.persisted && res._token) volatileToken = res._token
+      else volatileToken = ''
+      liveCache = { at: 0, value: null }
+      const fresh = await getRawClient()
+      return fresh.callTool(name, args)
+    }
+  }
+  wrappedClients.set(raw, wrapped)
+  return wrapped
+}
+
+async function liveStatus(force = false) {
+  if (!force && liveCache.value && Date.now() - liveCache.at < 15000) return liveCache.value
+  const base = await configStatus()
+  let out
+  try {
+    const r = await (await getClient()).callTool('whoami', {})
+    const data = r?.data || r || {}
+    out = {
+      ...base,
+      ok: Boolean(r && (r.code == null || Number(r.code) === 0)),
+      connected: true,
+      live_checked: true,
+      org: data?.company?.name || '',
+      user: data?.user?.name || data?.name || '',
+      token_source: 'DSH credentials + WorkBuddy auto-sync',
+      sync: tokenSyncer ? tokenSyncer.getLastOutcome() : null,
+      hint: '乐享在线连接正常（whoami 实测通过）',
+    }
+  } catch (err) {
+    out = {
+      ...base,
+      ok: false,
+      connected: false,
+      live_checked: true,
+      error: err?.message || String(err),
+      code: err?.code,
+      sync: tokenSyncer ? tokenSyncer.getLastOutcome() : null,
+      hint: '在线探测失败；401 会自动尝试从本机 WorkBuddy 乐享连接器同步新令牌，若失败请在 WorkBuddy 重新登录乐享连接器',
+    }
+  }
+  liveCache = { at: Date.now(), value: out }
+  return out
 }
 
 /** Wrap tool execution with uniform error text for the model. */
@@ -118,12 +188,43 @@ async function configStatus() {
 export function apply(ctx) {
   logger = ctx.logger || console
   credentialStore = ctx.credentials
+  volatileToken = ''
+  liveCache = { at: 0, value: null }
+  tokenSyncer = createTokenSyncer({
+    credentialStore,
+    getCurrentConfig: currentConfig,
+    logger: ctx.logger || console,
+  })
 
-  uiState = registerUI(ctx, { getClient, readConfig: currentConfig }) || {
+  const runTokenSync = async (opts) => {
+    const r = await tokenSyncer.sync(opts)
+    if (r?._token && !r.persisted) volatileToken = r._token
+    else if (r?.ok) volatileToken = ''
+    if (r?.changed) liveCache = { at: 0, value: null }
+    return r
+  }
+
+  uiState = registerUI(ctx, {
+    getClient,
+    readConfig: currentConfig,
+    liveStatus: () => liveStatus(true),
+    syncToken: () => runTokenSync({ force: true }),
+  }) || {
     available: false,
     consoleUrl: '',
     reason: 'ui not registered',
   }
+
+  // Keep LEXIANG_TOKEN fresh in the background (every 60s, WorkBuddy-only fast path
+  // avoids network calls when tokens already match).
+  backgroundTimer = setInterval(() => {
+    runTokenSync({ force: false }).catch(() => {})
+  }, 60000)
+  backgroundTimer.unref?.()
+  startupTimer = setTimeout(() => {
+    runTokenSync({ force: false }).catch(() => {})
+  }, 1500)
+  startupTimer.unref?.()
 
   ctx.tools.register(defineTool({
     name: 'lexiang_search',
@@ -141,7 +242,7 @@ export function apply(ctx) {
         const result = await ops.search(await getClient(), args)
         let ui = null
         if (args?.popup === true) {
-          const items = normalizeItems(result.results)
+          const items = normalizeItems(result)
           const html = buildPopupHtml({
             title: `乐享检索 · ${args.query}`,
             subtitle: `模式 ${result.mode || 'semantic'} · ${items.length} 条结果`,
@@ -150,7 +251,7 @@ export function apply(ctx) {
               { label: `关键词：${args.query}` },
               { label: `模式：${result.mode || 'semantic'}`, tone: 'ok' },
             ],
-            data: result,
+            data: { mode: result.mode, count: result.count, query: result.query },
           })
           ui = await openPopup(html, { filename: 'lexiang-search.html' })
         }
@@ -240,15 +341,11 @@ export function apply(ctx) {
 
   ctx.tools.register(defineTool({
     name: 'lexiang_status',
-    description: '检查乐享连接状态、环境变量配置和 UI 弹窗通道状态。连接报错时先调用此工具诊断。',
+    description: '检查乐享连接状态（实测 whoami 在线探测）、凭据自动同步状态与 UI 通道。连接报错时先调用此工具诊断。',
     parameters: {},
     output: T(),
     async execute() {
-      const c = await configStatus()
-      return {
-        ...c,
-        hint: c.ok ? '配置就绪，可调用其他乐享工具' : '请在 DSH 凭据中配置 LEXIANG_TOKEN 与 COMPANY_FROM，配置后下次调用自动生效',
-      }
+      return liveStatus(true)
     },
   }))
 
@@ -326,6 +423,14 @@ export function apply(ctx) {
     },
   }))
 
-  ctx.effect(() => () => { client = null }, 'dsh-lexiang: dispose')
+  ctx.effect(() => () => {
+    if (backgroundTimer) clearInterval(backgroundTimer)
+    if (startupTimer) clearTimeout(startupTimer)
+    backgroundTimer = null
+    startupTimer = null
+    tokenSyncer = null
+    volatileToken = ''
+    client = null
+  }, 'dsh-lexiang: dispose')
   logger.info?.('[dsh-lexiang] loaded · 9 tools registered · UI popup ready')
 }

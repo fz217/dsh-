@@ -229,7 +229,13 @@ export function normalizeItems(result, limit = 20) {
   if (typeof raw === 'string') {
     try { raw = JSON.parse(raw) } catch { return [{ title: '检索结果', desc: raw.slice(0, 600) }] }
   }
-  const candidates = raw.hits || raw.results || raw.items || raw.entries || raw.data?.hits || raw.data?.results || raw.data?.items || []
+  // ops.search wraps the gateway JSON text in {mode, query, results: '<json string>'},
+  // and semantic search puts its hits under data.chunks.
+  if (raw && typeof raw.results === 'string') {
+    try { raw = JSON.parse(raw.results) } catch { /* keep original */ }
+  }
+  if (raw && raw.code === 0 && raw.data && typeof raw.data === 'object') raw = raw.data
+  const candidates = raw?.chunks || raw?.hits || raw?.results || raw?.items || raw?.entries || raw?.data?.chunks || raw?.data?.hits || raw?.data?.results || raw?.data?.items || []
   if (!Array.isArray(candidates)) return [{ title: '检索结果', desc: JSON.stringify(raw).slice(0, 600) }]
   return candidates.slice(0, limit).map((row, i) => ({
     title: row.title || row.name || row.chunk?.title || `结果 ${i + 1}`,

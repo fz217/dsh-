@@ -79,7 +79,7 @@ check('tools/list returns tools', Array.isArray(tools) && tools.length > 0, tool
 check('session id captured', client._sessionId === 'test-session-001', client._sessionId)
 
 const s = await ops.search(client, { query: '测试', mode: 'semantic' })
-check('semantic search returns hits', s.results.includes('测试文档'), s)
+check('semantic search returns hits', Array.isArray(s.items) && s.items.some(i => i.title.includes('测试文档')), s)
 
 const r = await ops.readPage(client, { entry_id: 'abc123' })
 check('read page returns content', r.content.includes('正文内容'), r)

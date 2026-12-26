@@ -62,7 +62,7 @@ async function readConfigView(readConfig) {
  * Register UI routes when webServer becomes available.
  * Returns a live state object so tools can report whether the console is on.
  */
-export function registerUI(ctx, { getClient, readConfig }) {
+export function registerUI(ctx, { getClient, readConfig, liveStatus, syncToken }) {
   const state = {
     available: false,
     basePath: '/api/dsh-lexiang',
@@ -93,7 +93,21 @@ export function registerUI(ctx, { getClient, readConfig }) {
         }
 
         if (req.method === 'GET' && route === '/status') {
+          if (typeof liveStatus === 'function') {
+            return send(res, 200, { ...(await liveStatus()), ui: state.available })
+          }
           return send(res, 200, { ok: true, ...await readConfigView(readConfig), ui: state.available })
+        }
+
+        if (req.method === 'POST' && route === '/sync-token') {
+          const local = /^(?:127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket?.remoteAddress || '')
+          const host = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')
+          const site = req.headers['sec-fetch-site']
+          if (!local || !host || (site && site !== 'same-origin' && site !== 'none')) return send(res, 403, { ok: false })
+          if (typeof syncToken !== 'function') return send(res, 501, { ok: false, error: 'token sync unavailable' })
+          const resSync = await syncToken()
+          const { _token, ...safe } = resSync || {}
+          return send(res, safe.ok ? 200 : 502, safe)
         }
 
         if (req.method === 'GET' && route === '/popup') {
@@ -162,21 +176,29 @@ export function registerUI(ctx, { getClient, readConfig }) {
         }
 
         if (req.method === 'GET' && route === '/search') {
+          const local = /^(?:127\.0\.0\.1|::1|::ffff:127\.0\.0\.1)$/.test(req.socket?.remoteAddress || '')
+          const host = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')
+          const site = req.headers['sec-fetch-site']
+          if (!local || !host || (site && site !== 'same-origin' && site !== 'none')) return send(res, 403, { ok: false })
           const q = url.searchParams.get('q') || ''
           if (!q) return send(res, 400, { ok: false, error: '缺少 q 参数' })
-          const result = await ops.search(await getClient(), { query: q, mode: 'semantic' })
-          return send(res, 200, {
-            ok: true,
-            query: q,
-            items: normalizeItems(result.results),
-            raw: result.results,
-          })
+          try {
+            const result = await ops.search(await getClient(), { query: q, mode: 'semantic' })
+            const items = normalizeItems(result)
+            return send(res, 200, {
+              ok: true,
+              query: q,
+              items,
+            })
+          } catch (err) {
+            return send(res, 502, { ok: false, error: err?.message || 'search failed' })
+          }
         }
 
         if (req.method === 'GET' && route === '/manifest') {
           return send(res, 200, {
             name: 'dsh-lexiang',
-            version: '1.2.1',
+            version: '1.3.0',
             routes: state.routes,
             note: 'token never exposed to browser',
           })
@@ -200,7 +222,7 @@ export function registerUI(ctx, { getClient, readConfig }) {
 
     state.available = true
     state.reason = ''
-    state.routes = ['/ui', '/status', '/popup', '/search', '/manifest', '/personal', '/teams', '/spaces', '/entries', '/preview']
+    state.routes = ['/ui', '/status', '/popup', '/search', '/sync-token', '/manifest', '/personal', '/teams', '/spaces', '/entries', '/preview']
     scoped.effect(() => () => {
       state.available = false
       dispose?.()

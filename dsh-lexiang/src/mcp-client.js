@@ -172,10 +172,27 @@ function unwrapToolResult(r) {
     throw new LexiangMcpError(`乐享工具执行失败：${txt}`, 'TOOL_ERROR', r.content)
   }
   const txt = contentText(r.content)
+  let out
   if (txt) {
-    try { return JSON.parse(txt) } catch { return { text: txt } }
+    try { out = JSON.parse(txt) } catch { out = { text: txt } }
+  } else {
+    out = r.structuredContent ?? r
   }
-  return r.structuredContent ?? r
+  // Business tools return content[0].text = {code,message,data}; gateway tools such
+  // as file_download_file also put {url,status} in structuredContent. Keep the
+  // parsed text payload for existing callers and surface missing top-level keys.
+  if (out && typeof out === 'object' && !Array.isArray(out) && r.structuredContent && typeof r.structuredContent === 'object') {
+    for (const [k, v] of Object.entries(r.structuredContent)) {
+      // Avoid duplicating payload fields that already live inside data (e.g.
+      // content / chunks are present both in data.* and structuredContent).
+      const inData = out.data && typeof out.data === 'object' && k in out.data
+      if (!(k in out) && !inData) out[k] = v
+    }
+  }
+  if (out && typeof out === 'object' && (out.code === 401 || out.code === '401')) {
+    throw new LexiangMcpError(out.message || '乐享令牌无效或已过期', 401, out)
+  }
+  return out
 }
 
 function contentText(content) {
