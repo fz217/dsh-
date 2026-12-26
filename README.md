@@ -8,7 +8,7 @@ DeepSeek Harness（dsh）插件集合。主插件见 [`dsh-lexiang/`](dsh-lexian
 
 ```
 .
-├── dsh-lexiang/            # 已发布插件：乐享知识库（v1.1.0，9 个工具 + UI 弹窗）
+├── dsh-lexiang/            # 已发布插件：乐享知识库（v1.3.0，9 个工具 + 右侧栏 + 自动令牌同步）
 ├── plugins/                # 后续插件统一入口，按类别分级
 │   ├── knowledge/          # 知识库 / 文档类
 │   ├── media/              # 图像 / 视频 / 音频类
